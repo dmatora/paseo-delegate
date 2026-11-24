@@ -1,0 +1,233 @@
+import type { AgentProfile } from "@getpaseo/protocol/agent-profile";
+import type { AgentTimelineItem, AgentModelDefinition } from "@getpaseo/protocol/agent-types";
+import type { ContextMode, Preset, ProfileChoice, ProjectAccess, ResponseLanguage, RunStatus } from "./contracts";
+
+export function isRunActiveStatus(status: RunStatus) {
+  return status === "starting" || status === "thinking";
+}
+
+export function shouldPollRunStatus(status: RunStatus) {
+  return status !== "done" && status !== "error";
+}
+
+export interface ProviderTarget {
+  provider: string;
+  model: string;
+  label?: string;
+  isDefault?: boolean;
+}
+
+export function resolveProfileChoices(
+  profiles: readonly AgentProfile[] | undefined,
+  fallbackTargets: readonly ProviderTarget[],
+  profileModels: Readonly<Record<string, readonly ProviderTarget[]>> = {},
+): ProfileChoice[] {
+  if (profiles?.length) {
+    return profiles.flatMap((profile) => {
+      const targets = profile.model
+        ? [{ provider: profile.provider, model: profile.model }]
+        : (profileModels[profile.provider] ?? []);
+      return targets.map((target) => {
+        const providerModel = `${target.provider}/${target.model}`;
+        return {
+          id: `profile:${encodeURIComponent(profile.id)}:${encodeURIComponent(target.model)}`,
+          profileId: profile.id,
+          name: profile.name,
+          provider: target.provider,
+          model: target.model,
+          providerModel,
+          fallback: false,
+          ...(profile.notes ? { notes: profile.notes } : {}),
+        };
+      });
+    });
+  }
+
+  return fallbackTargets.map((target) => {
+    const providerModel = `${target.provider}/${target.model}`;
+    return {
+      id: `provider:${encodeURIComponent(providerModel)}`,
+      profileId: null,
+      name: target.label ?? providerModel,
+      provider: target.provider,
+      model: target.model,
+      providerModel,
+      fallback: true,
+    };
+  });
+}
+
+export function modelsFromProviderEntries(entries: readonly {
+  provider: string;
+  status: string;
+  models?: readonly AgentModelDefinition[];
+}[]): ProviderTarget[] {
+  return entries.flatMap((entry) => {
+    if (entry.status !== "ready") return [];
+    return (entry.models ?? []).filter((model) => model.isSelectable !== false).map((model) => ({
+      provider: entry.provider,
+      model: model.id,
+      label: `${entry.provider} · ${model.label || model.id}`,
+      isDefault: model.isDefault,
+    }));
+  });
+}
+
+export function exactProfileConfig(profile: AgentProfile): {
+  provider: string;
+  modeId?: string;
+  thinkingOptionId?: string;
+  options?: Record<string, unknown>;
+  featureValues?: Record<string, unknown>;
+} {
+  return {
+    provider: profile.model ? `${profile.provider}/${profile.model}` : profile.provider,
+    ...(profile.modeId ? { modeId: profile.modeId } : {}),
+    ...(profile.thinkingOptionId ? { thinkingOptionId: profile.thinkingOptionId } : {}),
+    ...(profile.options ? { options: structuredClone(profile.options) } : {}),
+    ...(profile.featureValues ? { featureValues: structuredClone(profile.featureValues) } : {}),
+  };
+}
+
+export function chooseRestrictiveMode(modes: readonly { id: string; label: string; description?: string }[]):
+  { id: string; label: string } | null {
+  const ranked = modes
+    .map((mode) => {
+      const text = `${mode.id} ${mode.label} ${mode.description ?? ""}`.toLowerCase();
+      const rank = /no.?tools?|disabled|deny.?all/.test(text) ? 5
+        : /read.?only|readonly/.test(text) ? 4
+          : /plan.?only|planning|plan/.test(text) ? 3
+            : /restricted|safe|ask|permission/.test(text) ? 2
+              : 0;
+      return { mode, rank };
+    })
+    .filter((item) => item.rank > 0)
+    .sort((a, b) => b.rank - a.rank);
+  return ranked[0] ? { id: ranked[0].mode.id, label: ranked[0].mode.label } : null;
+}
+
+export function parseDelegateArgs(
+  rawArgs: string,
+  profiles: readonly Pick<ProfileChoice, "id" | "profileId" | "name">[],
+): { choiceId?: string; taskText: string } {
+  const input = rawArgs.trim();
+  if (!input) return { taskText: "" };
+
+  const byId = [...profiles].sort((a, b) => b.id.length - a.id.length);
+  for (const profile of byId) {
+    const ids = [profile.id, profile.profileId].filter((value): value is string => Boolean(value));
+    for (const id of ids) {
+      if (input === id) return { choiceId: profile.id, taskText: "" };
+      if (input.startsWith(`${id} `)) {
+        return { choiceId: profile.id, taskText: input.slice(id.length).trim() };
+      }
+    }
+  }
+
+  const byName = [...profiles].sort((a, b) => b.name.length - a.name.length);
+  for (const profile of byName) {
+    if (input.toLocaleLowerCase() === profile.name.toLocaleLowerCase()) {
+      return { choiceId: profile.id, taskText: "" };
+    }
+    const prefix = `${profile.name} `;
+    if (input.toLocaleLowerCase().startsWith(prefix.toLocaleLowerCase())) {
+      return { choiceId: profile.id, taskText: input.slice(prefix.length).trim() };
+    }
+  }
+  return { taskText: input };
+}
+
+const PRESET_INSTRUCTIONS: Record<Exclude<Preset, "custom">, string> = {
+  "second-opinion": "Give a direct second opinion. Check the assumptions, identify the strongest concern, and end with a concise recommendation.",
+  explain: "Explain the subject clearly, starting with the main idea and then the important details.",
+  research: "Research the question carefully, separate evidence from inference, and cite sources when available.",
+};
+
+export function composePrompt(input: {
+  preset: Preset;
+  instruction: string;
+  contextText: string;
+  accessMode: ProjectAccess;
+  responseLanguage: ResponseLanguage;
+  locale: string;
+}): string {
+  const task = input.preset === "custom"
+    ? input.instruction.trim()
+    : [PRESET_INSTRUCTIONS[input.preset], input.instruction.trim()].filter(Boolean).join("\n\n");
+  const language = input.responseLanguage === "auto"
+    ? `Match the language of the supplied user instruction or conversation. If unclear, use the interface language (${input.locale.startsWith("ru") ? "Russian" : "English"}).`
+    : input.responseLanguage === "interface"
+      ? `Respond in the interface language (${input.locale.startsWith("ru") ? "Russian" : "English"}).`
+      : `Respond in ${input.responseLanguage === "ru" ? "Russian" : "English"}.`;
+  const sections = [
+    "You are a helper agent. Return your direct answer to the user; do not describe this as a separate model's opinion.",
+    `Response language: ${language}`,
+    input.accessMode === "context-only"
+      ? "Access scope: context only. Work only from the supplied text. Do not access project files, run commands, use MCP, or use tools. This provider mode is best-effort and may not be enforceable by every third-party ACP provider."
+      : "Access scope: project. You may inspect the caller's project workspace to answer the task.",
+    `Task:\n${task}`,
+    input.contextText ? `Selected conversation context:\n${input.contextText}` : "No conversation context was selected.",
+  ];
+  return sections.join("\n\n");
+}
+
+export function buildContext(
+  entries: readonly { item: AgentTimelineItem }[],
+  mode: ContextMode,
+  limit = 5,
+): string {
+  if (mode === "assistant-answer") {
+    const lastAssistantMessage = [...entries].reverse().find(({ item }) => item.type === "assistant_message" && item.text.trim());
+    return lastAssistantMessage?.item.type === "assistant_message" ? `ASSISTANT:\n${lastAssistantMessage.item.text}` : "";
+  }
+
+  const messages = entries.flatMap(({ item }) => {
+    if (item.type === "user_message") return [{ role: "USER", text: item.text }];
+    if (item.type === "assistant_message") return [{ role: "ASSISTANT", text: item.text }];
+    return [];
+  }).filter((message) => message.text.trim());
+  const wholeConversation = mode === "whole-conversation" || mode === "whole-conversation-with-tools";
+  const selected = wholeConversation ? messages : messages.slice(-limitForContext(mode, limit));
+  const formatted = selected.map((message) => `${message.role}:\n${message.text}`).join("\n\n");
+  if (!hasToolSummaries(mode)) return formatted;
+
+  const tools = entries.flatMap(({ item }) => {
+    if (item.type !== "tool_call") return [];
+    const detail = item.detail as Record<string, unknown>;
+    const detailText = [detail.label, detail.text, detail.command, detail.title]
+      .find((value): value is string => typeof value === "string" && value.trim().length > 0);
+    const summary = detailText ? ` · ${detailText.slice(0, 240)}` : "";
+    return [`${item.name}${summary} [${item.status}]`];
+  }).slice(wholeConversation ? 0 : -limitForContext(mode, limit));
+  if (!tools.length) return formatted;
+  const toolSection = `Recent tool and command summaries:\n${tools.map((tool) => `- ${tool}`).join("\n")}`;
+  return [formatted, toolSection].filter(Boolean).join("\n\n");
+}
+
+export function contextMessageCount(mode: ContextMode, limit: number) {
+  return mode === "last-five" || mode === "last-five-with-tools" ? 5 : limit;
+}
+
+export function needsWholeTimeline(mode: ContextMode) {
+  return mode === "whole-conversation" || mode === "whole-conversation-with-tools";
+}
+
+export function hasToolSummaries(mode: ContextMode) {
+  return mode === "whole-conversation-with-tools" || mode === "last-n-with-tools" || mode === "last-five-with-tools";
+}
+
+export function hasEnoughContext(entries: readonly { item: AgentTimelineItem }[], mode: ContextMode, limit: number) {
+  if (needsWholeTimeline(mode)) return false;
+  if (mode === "assistant-answer") return entries.some(({ item }) => item.type === "assistant_message" && item.text.trim());
+  const count = contextMessageCount(mode, limit);
+  const messages = entries.filter(({ item }) => (item.type === "assistant_message" || item.type === "user_message") && item.text.trim()).length;
+  return messages >= count;
+}
+
+function limitForContext(mode: ContextMode, limit: number) {
+  return contextMessageCount(mode, limit);
+}
+
+export function presetNeedsInstruction(preset: Preset): boolean {
+  return preset === "custom";
+}

@@ -1,0 +1,12 @@
+{
+  "id": "paseo-delegate",
+  "name": "Paseo Delegate",
+  "description": "Delegate a task to a saved agent profile and review its answer in the timeline.",
+  "media": [
+    "assets/screenshot-picker.png",
+    "assets/screenshot-timeline.png"
+  ],
+  "requirements": {
+    "paseo": ">=0.17.0-beta.1"
+  }
+}
