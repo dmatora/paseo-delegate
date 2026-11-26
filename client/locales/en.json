@@ -37,6 +37,8 @@
     "copied": "Copied to clipboard.",
     "copyFailed": "Could not copy the answer.",
     "openHelper": "Open helper agent",
+    "copyHelperLink": "Copy helper link",
+    "copyHelperLinkFailed": "Could not copy the helper link.",
     "archiveHelper": "Archive helper agent",
     "archiveConfirm": "Archive this completed helper agent?",
     "archived": "Helper agent archived.",

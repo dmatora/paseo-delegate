@@ -16,6 +16,10 @@ export default function contribute(client: PluginClientContext) {
   const pills = new Map<string, PluginButtonRegistration>();
   let stopPillSubscription: (() => void) | null = null;
   const getLocale = () => client.i18n.locale;
+  const getAgentUri = (helperAgentId: string): string => {
+    const { serverId, agentId } = client.paseo.agents.ref(helperAgentId).address;
+    return `paseo://h/${encodeURIComponent(serverId)}/agent/${encodeURIComponent(agentId)}`;
+  };
 
   const syncAlias = (alias: string) => {
     const normalized = alias.trim();
@@ -36,7 +40,7 @@ export default function contribute(client: PluginClientContext) {
     });
   };
 
-  const Screen = (props: PluginScreenProps) => <DelegateScreen {...props} getLocale={getLocale} />;
+  const Screen = (props: PluginScreenProps) => <DelegateScreen {...props} getLocale={getLocale} getAgentUri={getAgentUri} />;
   const SettingsScreen = (props: PluginSurfaceProps) => <DelegateSettingsScreen {...props} syncAlias={syncAlias} />;
   const TimelineRenderer = (props: PluginTimelineItemProps<TimelineData>) => (
     <TimelineCard {...props} openDetails={client.openScreen} getLocale={getLocale} />

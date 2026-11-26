@@ -23,6 +23,7 @@ import { messages } from "./messages";
 
 export interface DelegateScreenProps extends PluginScreenProps {
   getLocale(): string;
+  getAgentUri(agentId: string): string;
 }
 
 const PRESETS: Preset[] = ["custom", "second-opinion", "explain", "research"];
@@ -30,7 +31,7 @@ const CONTEXT_MODES: ContextMode[] = ["whole-conversation", "assistant-answer", 
 const ACCESS_MODES: ProjectAccess[] = ["context-only", "project"];
 const RESPONSE_LANGUAGES: ResponseLanguage[] = ["auto", "interface", "en", "ru"];
 
-export function DelegateScreen({ params, theme, layout, navigation, host, getLocale }: DelegateScreenProps) {
+export function DelegateScreen({ params, theme, layout, navigation, host, getLocale, getAgentUri }: DelegateScreenProps) {
   const { t } = useTranslation(messages);
   const toast = useToast();
   const listProfiles = useRpc(listProfilesRpc);
@@ -221,6 +222,17 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
     }
   };
 
+  const copyHelperLink = async () => {
+    const helperAgentId = details?.helperAgentId;
+    if (!helperAgentId || details?.helperArchived) return;
+    try {
+      await copyText(getAgentUri(helperAgentId));
+      toast.show(t("screen.copied"), { variant: "success" });
+    } catch {
+      toast.error(t("screen.copyHelperLinkFailed"));
+    }
+  };
+
   const openHelper = () => {
     if (!details?.helperAgentId || details.helperArchived || !navigation?.openAgent) return;
     navigation.openAgent({ agentId: details.helperAgentId, serverId: host.id });
@@ -242,9 +254,14 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
             <Text style={styles.meta}>{t(`status.${details.status}`)} · {t(details.accessMode === "context-only" ? "accessMode.contextOnly" : "accessMode.project")}</Text>
             {details.directAnswer ? <Text style={styles.meta}>{t("screen.directAnswer")}</Text> : null}
             {details.helperAgentId && !details.helperArchived ? (
-              <Pressable accessibilityRole="button" onPress={openHelper} style={styles.primaryButton}>
-                <Text style={styles.primaryButtonText}>{t("screen.openHelper")}</Text>
-              </Pressable>
+              <View style={styles.helperActions}>
+                <Pressable accessibilityRole="button" onPress={openHelper} style={styles.helperPrimaryButton}>
+                  <Text style={styles.helperPrimaryButtonText}>{t("screen.openHelper")}</Text>
+                </Pressable>
+                <Pressable accessibilityRole="button" onPress={() => void copyHelperLink()} style={styles.helperSecondaryButton}>
+                  <Text style={styles.buttonText}>{t("screen.copyHelperLink")}</Text>
+                </Pressable>
+              </View>
             ) : null}
             {details.effectiveMode ? <Text style={styles.meta}>{t("screen.effectiveMode")}: {details.effectiveMode}</Text> : null}
             {details.accessMode === "context-only" ? <Text style={styles.muted}>{t("screen.contextOnlyNote")}</Text> : null}
@@ -463,6 +480,10 @@ function createStyles(theme: PluginScreenProps["theme"], compact: boolean) {
     primaryButton: { padding: 13, borderRadius: 8, backgroundColor: theme.colors.accent },
     primaryButtonText: { textAlign: "center" as const, fontWeight: "600" as const, color: theme.colors.accentForeground },
     secondaryButton: { padding: 11, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.border, alignSelf: "flex-start" as const },
+    helperActions: { flexDirection: "row" as const, flexWrap: "wrap" as const, alignItems: "flex-start" as const, gap: 8 },
+    helperPrimaryButton: { paddingVertical: compact ? 8 : 10, paddingHorizontal: compact ? 10 : 13, borderRadius: 8, backgroundColor: theme.colors.accent },
+    helperPrimaryButtonText: { textAlign: "center" as const, fontWeight: "600" as const, color: theme.colors.accentForeground },
+    helperSecondaryButton: { paddingVertical: compact ? 7 : 9, paddingHorizontal: compact ? 10 : 12, borderRadius: 8, borderWidth: 1, borderColor: theme.colors.border, alignSelf: "flex-start" as const },
     buttonText: { color: theme.colors.foreground, fontWeight: "600" as const },
     disabled: { opacity: 0.5 },
     historyRow: { gap: 4, padding: 12, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, backgroundColor: theme.colors.surface1 },
