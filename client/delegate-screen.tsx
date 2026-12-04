@@ -473,7 +473,7 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
         <Text style={styles.primaryButtonText}>{submitting ? t("screen.starting") : t("screen.start")}</Text>
       </Pressable>
       <View style={styles.switchRow}>
-        <Text style={styles.body}>{t("screen.keepHelper")}</Text>
+        <Text style={[styles.body, styles.keepHelperLabel]}>{t("screen.keepHelper")}</Text>
         <Switch value={keepHelperAvailable} onValueChange={setKeepHelperAvailable} />
       </View>
       <Text style={styles.sectionTitle}>{t("screen.optionalSettings")}</Text>
@@ -591,6 +591,7 @@ function createStyles(theme: PluginScreenProps["theme"], compact: boolean) {
     title: { color: theme.colors.foreground, fontSize: compact ? 21 : 25, fontWeight: "700" as const },
     sectionTitle: { color: theme.colors.foreground, fontSize: 15, fontWeight: "600" as const },
     body: { color: theme.colors.foreground, fontSize: 14, lineHeight: 20 },
+    keepHelperLabel: { flex: 1, minWidth: 0 },
     meta: { color: theme.colors.foregroundMuted, fontSize: 13 },
     muted: { color: theme.colors.foregroundMuted, fontSize: 13, lineHeight: 18 },
     warning: { color: theme.colors.statusWarning, fontSize: 14 },
