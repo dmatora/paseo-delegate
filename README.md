@@ -2,7 +2,7 @@
 
 A [Paseo](https://paseo.sh) plugin for delegating a task or second-opinion request to any configured agent profile and reviewing the helper's direct response inside the current agent's timeline.
 
-Requires Paseo `>=0.17.0-beta.1`.
+Requires Paseo `>=0.17.0`.
 
 ## Features
 

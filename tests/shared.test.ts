@@ -175,7 +175,7 @@ describe("timeline payload size and built-in translations", () => {
     expect(manifest).not.toHaveProperty("$comment");
     expect(manifest.name).toBe("Paseo Delegate");
     expect(manifest.description).toEqual(expect.any(String));
-    expect((manifest.requirements as { paseo: string }).paseo).toBe(">=0.17.0-beta.1");
+    expect((manifest.requirements as { paseo: string }).paseo).toBe(">=0.17.0");
     expect(packageJson.description).toEqual(expect.any(String));
     expect(overview).toContain("exact prompt");
     expect(overview).toContain("selected context");
