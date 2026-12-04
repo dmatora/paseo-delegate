@@ -355,7 +355,7 @@ export class DelegateService {
           parent: paseo.agents.ref(record.callerAgentId),
           title: `${record.locale.startsWith("ru") ? "Делегирование" : "Delegate"}: ${record.profileName}`,
           prompt: record.prompt,
-          background: true,
+          background: !record.keepHelperAvailable,
           idempotencyKey: `paseo-delegate:${record.id}`,
           labels: { source: "paseo-delegate", runId: record.id },
         };
