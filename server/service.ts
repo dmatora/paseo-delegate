@@ -13,12 +13,15 @@ import {
   type ResponseLanguage,
   type ContextMode,
   type ProfileChoice,
+  type QuickActionConfig,
 } from "../shared/contracts";
 import { buildContext, chooseRestrictiveMode, composePrompt, exactProfileConfig } from "../shared/run";
+import { automaticQuickActionName, sameQuickActionConfig, quickActionConfigFromRun } from "../shared/quick-actions";
 import { readTimelineContext } from "./timeline-context";
 import { runRecordSchema, timelineProjection, toRunDetails, toRunSummary, type CreateIntent, type PrivateProfileConfig, type RunRecord } from "../shared/run-record";
 import { DEFAULT_SETTINGS } from "../shared/settings";
 import { listAvailableChoices, resolveSelectedChoice } from "./profiles";
+import { QuickActionStore } from "./quick-action-store";
 import { RunStore } from "./store";
 
 export interface StartRunInput {
@@ -37,12 +40,15 @@ export interface StartRunInput {
 export class DelegateService {
   private readonly activeRuns = new Set<string>();
   private recovery: Promise<void> | null = null;
+  private readonly quickActionStore: QuickActionStore;
 
   constructor(
     private readonly store = new RunStore(),
     private readonly readSettings: () => Promise<DelegateSettings> = async () => DEFAULT_SETTINGS,
     private readonly now: () => Date = () => new Date(),
-  ) {}
+  ) {
+    this.quickActionStore = new QuickActionStore(this.store.directory);
+  }
 
   async ensureRecovered(paseo: PaseoApi) {
     this.recovery ??= this.recover(paseo).catch((error: unknown) => {
@@ -76,6 +82,18 @@ export class DelegateService {
     await this.ensureRecovered(paseo);
     const records = await this.store.list();
     return records.filter((record) => record.callerAgentId === agentId).map(toRunSummary);
+  }
+
+  async quickActions() {
+    return this.quickActionStore.list();
+  }
+
+  async saveQuickAction(name: string, config: QuickActionConfig) {
+    return this.quickActionStore.saveManual(name, config);
+  }
+
+  async removeQuickAction(id: string) {
+    return this.quickActionStore.remove(id);
   }
 
   async details(paseo: PaseoApi, agentId: string, runId: string): Promise<RunDetails> {
@@ -128,6 +146,17 @@ export class DelegateService {
     });
 
     await this.store.create(record);
+    try {
+      const settings = await this.readSettings();
+      if (settings.rememberFrequentCalls) {
+        const history = await this.store.list();
+        const config = quickActionConfigFromRun(record);
+        const acceptedCount = history.filter((candidate) => sameQuickActionConfig(candidate, config)).length;
+        await this.quickActionStore.rememberFrequent(config, automaticQuickActionName(record), acceptedCount);
+      }
+    } catch (error) {
+      console.error("[paseo-delegate] frequent call tracking failed", errorMessage(error));
+    }
     await this.publish(paseo, record);
     void this.execute(paseo, id).catch((error: unknown) => this.fail(paseo, id, error));
     return { rowId: record.rowId };

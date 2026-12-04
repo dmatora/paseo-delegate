@@ -56,6 +56,21 @@
     "backToPicker": "Back to request picker",
     "settings": "Settings"
   },
+  "quickActions": {
+    "title": "Quick actions",
+    "empty": "No saved quick actions yet. Choose a configuration below to save one.",
+    "launch": "Launch quick action",
+    "launchHint": "Starts a request with this saved configuration immediately.",
+    "remove": "Remove quick action",
+    "automatic": "Automatically saved after three matching requests",
+    "manual": "Saved by you",
+    "profileUnavailable": "The saved profile or model is unavailable. Refresh profiles or remove this action.",
+    "name": "Quick action name",
+    "namePlaceholder": "A short name for this configuration",
+    "saveCurrentTitle": "Save this configuration as a quick action",
+    "saveCurrent": "Save current configuration",
+    "saved": "Quick action saved."
+  },
   "preset": {
     "secondOpinion": "Second opinion",
     "explain": "Explain",
@@ -100,7 +115,9 @@
     "invalidAlias": "Use lowercase letters, numbers, and hyphens only.",
     "reservedAlias": "The name /delegate is reserved.",
     "keepHelperDefault": "Keep completed helper agents by default",
-    "keepHelperDefaultHint": "You can change this for each request."
+    "keepHelperDefaultHint": "You can change this for each request.",
+    "rememberFrequentCalls": "Remember frequent calls",
+    "rememberFrequentCallsHint": "Automatically save a quick action after the same configuration is submitted three times."
   },
   "command": {
     "description": "Ask another agent profile for a second opinion, explanation, research, or custom task.",
@@ -124,6 +141,7 @@
     "detailsFailed": "Could not load request details.",
     "startFailed": "Could not add the request.",
     "archiveFailed": "Could not archive the helper agent.",
+    "quickActionFailed": "Could not load or update quick actions.",
     "settingsLoadFailed": "Could not load plugin settings.",
     "settingsSaveFailed": "Could not save plugin settings.",
     "providerError": "The provider ended with an error.",

@@ -28,6 +28,27 @@ export const profileChoiceSchema = z.object({
   notes: z.string().optional(),
 });
 
+export const quickActionConfigSchema = z.object({
+  choiceId: z.string().min(1),
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  providerModel: z.string().min(1),
+  preset: presetSchema,
+  instruction: z.string().max(20_000),
+  contextMode: contextModeSchema,
+  contextLimit: contextLimitSchema,
+  accessMode: projectAccessSchema,
+  responseLanguage: responseLanguageSchema,
+  keepHelperAvailable: z.boolean(),
+});
+
+export const quickActionSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(48),
+  source: z.enum(["automatic", "manual"]),
+  config: quickActionConfigSchema,
+});
+
 export const runSummarySchema = z.object({
   id: z.string(),
   rowId: z.string(),
@@ -117,12 +138,36 @@ export const archiveRunRpc = defineRpc({
   output: z.object({ archived: z.boolean() }),
 });
 
+export const listQuickActionsRpc = defineRpc({
+  name: "paseo-delegate.list-quick-actions",
+  input: z.object({ agentId: z.string().min(1), ...localeInput }),
+  output: z.object({ quickActions: z.array(quickActionSchema) }),
+});
+
+export const saveQuickActionRpc = defineRpc({
+  name: "paseo-delegate.save-quick-action",
+  input: z.object({
+    agentId: z.string().min(1),
+    name: z.string().min(1).max(48),
+    config: quickActionConfigSchema,
+  }),
+  output: z.object({ quickAction: quickActionSchema }),
+});
+
+export const removeQuickActionRpc = defineRpc({
+  name: "paseo-delegate.remove-quick-action",
+  input: z.object({ agentId: z.string().min(1), id: z.string().uuid() }),
+  output: z.object({ removed: z.boolean() }),
+});
+
 export type ContextMode = z.infer<typeof contextModeSchema>;
 export type ProjectAccess = z.infer<typeof projectAccessSchema>;
 export type ResponseLanguage = z.infer<typeof responseLanguageSchema>;
 export type Preset = z.infer<typeof presetSchema>;
 export type RunStatus = z.infer<typeof runStatusSchema>;
 export type ProfileChoice = z.infer<typeof profileChoiceSchema>;
+export type QuickActionConfig = z.infer<typeof quickActionConfigSchema>;
+export type QuickAction = z.infer<typeof quickActionSchema>;
 export type RunSummary = z.infer<typeof runSummarySchema>;
 export type RunDetails = z.infer<typeof runDetailsSchema>;
 export type TimelineData = z.infer<typeof timelineDataSchema>;

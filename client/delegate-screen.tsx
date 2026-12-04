@@ -6,17 +6,23 @@ import {
   archiveRunRpc,
   getRunRpc,
   listProfilesRpc,
+  listQuickActionsRpc,
   listRunsRpc,
+  removeQuickActionRpc,
+  saveQuickActionRpc,
   startRunRpc,
   type ContextMode,
   type Preset,
   type ProfileChoice,
   type ProjectAccess,
   type ResponseLanguage,
+  type QuickAction,
+  type QuickActionConfig,
   type RunDetails,
   type RunSummary,
 } from "../shared/contracts";
 import { isRunActiveStatus, parseDelegateArgs, shouldPollRunStatus } from "../shared/run";
+import { quickActionMatchesProfile } from "../shared/quick-actions";
 import { delegateSettings } from "../shared/settings";
 import { errorCodeKey } from "./error-key";
 import { messages } from "./messages";
@@ -35,10 +41,13 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
   const { t } = useTranslation(messages);
   const toast = useToast();
   const listProfiles = useRpc(listProfilesRpc);
+  const listQuickActions = useRpc(listQuickActionsRpc);
   const listRuns = useRpc(listRunsRpc);
   const getRun = useRpc(getRunRpc);
   const startRun = useRpc(startRunRpc);
   const archiveRun = useRpc(archiveRunRpc);
+  const saveQuickAction = useRpc(saveQuickActionRpc);
+  const removeQuickAction = useRpc(removeQuickActionRpc);
   const settings = useSettings(delegateSettings);
   const agentId = params.agentId ?? "";
   const [profiles, setProfiles] = useState<ProfileChoice[]>([]);
@@ -46,6 +55,9 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
   const [providersLoading, setProvidersLoading] = useState(false);
   const [refreshingProfiles, setRefreshingProfiles] = useState(false);
   const [runs, setRuns] = useState<RunSummary[]>([]);
+  const [quickActions, setQuickActions] = useState<QuickAction[]>([]);
+  const [quickActionName, setQuickActionName] = useState("");
+  const [savingQuickAction, setSavingQuickAction] = useState(false);
   const [selectedChoice, setSelectedChoice] = useState(params.choiceId ?? "");
   const [preset, setPreset] = useState<Preset>("custom");
   const [instruction, setInstruction] = useState(params.taskText ?? "");
@@ -77,6 +89,12 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
     setRuns(result.runs);
   };
 
+  const refreshQuickActions = async () => {
+    if (!agentId) return;
+    const result = await listQuickActions({ agentId, locale: getLocale() });
+    setQuickActions(result.quickActions);
+  };
+
   useEffect(() => {
     if (!agentId) {
       setLoading(false);
@@ -85,29 +103,35 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
     }
     let active = true;
     setLoading(true);
+    const quickActionsRequest = listQuickActions({ agentId, locale: getLocale() }).then(
+      (result) => ({ result, failed: false }),
+      () => ({ result: { quickActions: [] }, failed: true }),
+    );
     Promise.all([
       listProfiles({ agentId, locale: getLocale() }),
       listRuns({ agentId, locale: getLocale() }),
-    ]).then(([profileResult, historyResult]) => {
+      quickActionsRequest,
+    ]).then(([profileResult, historyResult, quickActionResult]) => {
       if (!active) return;
       setProfiles(profileResult.profiles);
       setUsingFallback(profileResult.usingFallback);
       setProvidersLoading(profileResult.providersLoading);
       setRuns(historyResult.runs);
+      setQuickActions(quickActionResult.result.quickActions);
       if (params.choiceId) setSelectedChoice(params.choiceId);
       if (params.commandArgs) {
         const parsed = parseDelegateArgs(params.commandArgs, profileResult.profiles);
         if (parsed.choiceId) setSelectedChoice(parsed.choiceId);
         if (parsed.taskText) setInstruction(parsed.taskText);
       }
-      setError("");
+      setError(quickActionResult.failed ? t("errors.quickActionFailed") : "");
     }).catch(() => {
       if (active) setError(t("errors.loadFailed"));
     }).finally(() => {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [agentId, params.choiceId, params.commandArgs, getLocale, listProfiles, listRuns]);
+  }, [agentId, params.choiceId, params.commandArgs, getLocale, listProfiles, listQuickActions, listRuns]);
 
   const refreshProfiles = async () => {
     if (!agentId) return;
@@ -163,35 +187,89 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
     };
   }, [agentId, runId, getLocale, getRun, listRuns, details?.id, details?.status]);
 
-  const start = async () => {
-    const selectedProfile = profiles.find((profile) => profile.id === selectedChoice);
+  const currentConfig = (): QuickActionConfig => {
+    const choice = profiles.find((profile) => profile.id === selectedChoice);
     const usesContextLimit = contextMode === "last-n" || contextMode === "last-n-with-tools";
-    const contextLimit = usesContextLimit ? Number(contextLimitText) : 5;
-    if (!selectedProfile || !instruction.trim() || (usesContextLimit && (!Number.isInteger(contextLimit) || contextLimit < 1 || contextLimit > 1000))) return;
+    return {
+      choiceId: selectedChoice,
+      provider: choice?.provider ?? "",
+      model: choice?.model ?? "",
+      providerModel: choice?.providerModel ?? "",
+      preset,
+      instruction,
+      contextMode,
+      contextLimit: usesContextLimit ? Number(contextLimitText) : 5,
+      accessMode,
+      responseLanguage,
+      keepHelperAvailable,
+    };
+  };
+
+  const canStartConfig = (config: QuickActionConfig) => {
+    const usesContextLimit = config.contextMode === "last-n" || config.contextMode === "last-n-with-tools";
+    if (config.preset === "custom" && !config.instruction.trim()) return false;
+    return !usesContextLimit || (Number.isInteger(config.contextLimit) && config.contextLimit >= 1 && config.contextLimit <= 1000);
+  };
+
+  const start = async (config = currentConfig()) => {
+    const selectedProfile = profiles.find((profile) => quickActionMatchesProfile(config, profile));
+    if (!selectedProfile || !canStartConfig(config) || submitting) return;
     setSubmitting(true);
     setError("");
     try {
       const result = await startRun({
         agentId,
         choice: selectedProfile,
-        preset,
-        instruction,
-        contextMode,
-        contextLimit,
-        accessMode,
-        responseLanguage,
-        keepHelperAvailable,
+        preset: config.preset,
+        instruction: config.instruction,
+        contextMode: config.contextMode,
+        contextLimit: config.contextLimit,
+        accessMode: config.accessMode,
+        responseLanguage: config.responseLanguage,
+        keepHelperAvailable: config.keepHelperAvailable,
         locale: getLocale(),
       });
       const id = result.rowId.startsWith("run-") ? result.rowId.slice(4) : result.rowId;
       setRunId(id);
       setDetails(null);
       await refreshRuns();
+      try {
+        await refreshQuickActions();
+      } catch {
+        setError(t("errors.quickActionFailed"));
+      }
       toast.show(t("screen.taskStarted"), { variant: "success" });
     } catch {
       setError(t("errors.startFailed"));
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const saveCurrentQuickAction = async () => {
+    const name = quickActionName.trim();
+    const config = currentConfig();
+    if (!name || name.length > 48 || !profiles.some((profile) => quickActionMatchesProfile(config, profile)) || !canStartConfig(config)) return;
+    setSavingQuickAction(true);
+    setError("");
+    try {
+      await saveQuickAction({ agentId, name, config });
+      await refreshQuickActions();
+      setQuickActionName("");
+      toast.show(t("quickActions.saved"), { variant: "success" });
+    } catch {
+      setError(t("errors.quickActionFailed"));
+    } finally {
+      setSavingQuickAction(false);
+    }
+  };
+
+  const deleteQuickAction = async (action: QuickAction) => {
+    try {
+      await removeQuickAction({ agentId, id: action.id });
+      await refreshQuickActions();
+    } catch {
+      setError(t("errors.quickActionFailed"));
     }
   };
 
@@ -298,6 +376,42 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content}>
       <Text style={styles.title}>{t("screen.picker")}</Text>
+      <View style={styles.group}>
+        <Text style={styles.sectionTitle}>{t("quickActions.title")}</Text>
+        {!loading && !quickActions.length ? <Text style={styles.muted}>{t("quickActions.empty")}</Text> : null}
+        {quickActions.map((action) => {
+          const available = profiles.some((profile) => quickActionMatchesProfile(action.config, profile));
+          return (
+            <View key={action.id} style={styles.quickActionRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${t("quickActions.launch")}: ${action.name}`}
+                accessibilityHint={t("quickActions.launchHint")}
+                accessibilityState={{ disabled: !available || loading || submitting }}
+                disabled={!available || loading || submitting}
+                onPress={() => void start(action.config)}
+                style={[styles.quickActionLaunch, (!available || loading || submitting) && styles.disabled]}
+              >
+                <View style={styles.optionMain}>
+                  <Text style={styles.optionText}>{action.name}</Text>
+                  <Text style={styles.optionNote}>
+                    {available ? t(action.source === "automatic" ? "quickActions.automatic" : "quickActions.manual") : t("quickActions.profileUnavailable")}
+                  </Text>
+                </View>
+                <Text style={styles.optionText}>›</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${t("quickActions.remove")}: ${action.name}`}
+                onPress={() => void deleteQuickAction(action)}
+                style={styles.quickActionRemove}
+              >
+                <Text style={styles.quickActionRemoveText}>×</Text>
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
       {usingFallback && profiles.length ? <Text style={styles.muted}>{t("screen.fallbackNotice")}</Text> : null}
       {loading ? <Text style={styles.muted}>{t("screen.loading")}</Text> : null}
       {!loading && !profiles.length ? (
@@ -382,6 +496,27 @@ export function DelegateScreen({ params, theme, layout, navigation, host, getLoc
       <OptionGroup label={t("screen.access")} value={accessMode} options={ACCESS_MODES.map((value) => ({ value, label: t(value === "context-only" ? "accessMode.contextOnly" : "accessMode.project") }))} onChange={(value) => setAccessMode(value as ProjectAccess)} styles={styles} />
       {accessMode === "context-only" ? <Text style={styles.muted}>{t("screen.contextOnlyNote")}</Text> : null}
       <OptionGroup label={t("screen.responseLanguage")} value={responseLanguage} options={RESPONSE_LANGUAGES.map((value) => ({ value, label: t(`language.${value}`) }))} onChange={(value) => setResponseLanguage(value as ResponseLanguage)} styles={styles} />
+      <View style={styles.group}>
+        <Text style={styles.sectionTitle}>{t("quickActions.saveCurrentTitle")}</Text>
+        <TextInput
+          accessibilityLabel={t("quickActions.name")}
+          autoCapitalize="sentences"
+          value={quickActionName}
+          onChangeText={setQuickActionName}
+          maxLength={48}
+          placeholder={t("quickActions.namePlaceholder")}
+          placeholderTextColor={theme.colors.foregroundMuted}
+          style={styles.singleLineInput}
+        />
+        <Pressable
+          accessibilityRole="button"
+          disabled={loading || savingQuickAction || !quickActionName.trim() || !profiles.some((profile) => quickActionMatchesProfile(currentConfig(), profile)) || !canStartConfig(currentConfig())}
+          onPress={() => void saveCurrentQuickAction()}
+          style={[styles.secondaryButton, (loading || savingQuickAction || !quickActionName.trim() || !profiles.some((profile) => quickActionMatchesProfile(currentConfig(), profile)) || !canStartConfig(currentConfig())) && styles.disabled]}
+        >
+          <Text style={styles.buttonText}>{savingQuickAction ? t("screen.loading") : t("quickActions.saveCurrent")}</Text>
+        </Pressable>
+      </View>
       <Text style={styles.sectionTitle}>{t("screen.history")}</Text>
       {!runs.length ? <Text style={styles.muted}>{t("screen.historyEmpty")}</Text> : null}
       {runs.map((run) => (
@@ -476,6 +611,10 @@ function createStyles(theme: PluginScreenProps["theme"], compact: boolean) {
     textInput: { minHeight: 110, padding: 12, borderRadius: 8, borderWidth: 1.5, borderColor: theme.colors.foregroundMuted, color: theme.colors.foreground, backgroundColor: theme.colors.surface0, textAlignVertical: "top" as const },
     singleLineInput: { minHeight: 42, paddingHorizontal: 12, borderRadius: 8, borderWidth: 1.5, borderColor: theme.colors.foregroundMuted, color: theme.colors.foreground, backgroundColor: theme.colors.surface0 },
     switchRow: { flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "space-between" as const, gap: 16, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1, borderRadius: 10, padding: 12 },
+    quickActionRow: { flexDirection: "row" as const, alignItems: "stretch" as const, gap: 8 },
+    quickActionLaunch: { flex: 1, minWidth: 0, flexDirection: "row" as const, alignItems: "center" as const, justifyContent: "space-between" as const, gap: 10, padding: 11, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, backgroundColor: theme.colors.surface0 },
+    quickActionRemove: { width: 42, alignItems: "center" as const, justifyContent: "center" as const, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, backgroundColor: theme.colors.surface0 },
+    quickActionRemoveText: { color: theme.colors.foreground, fontSize: 22, lineHeight: 24 },
     card: { gap: 10, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 10, padding: 14, backgroundColor: theme.colors.surface1 },
     primaryButton: { padding: 13, borderRadius: 8, backgroundColor: theme.colors.accent },
     primaryButtonText: { textAlign: "center" as const, fontWeight: "600" as const, color: theme.colors.accentForeground },

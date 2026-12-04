@@ -1,5 +1,14 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { archiveRunRpc, getRunRpc, listProfilesRpc, listRunsRpc, startRunRpc } from "./shared/contracts";
+import {
+  archiveRunRpc,
+  getRunRpc,
+  listProfilesRpc,
+  listQuickActionsRpc,
+  listRunsRpc,
+  removeQuickActionRpc,
+  saveQuickActionRpc,
+  startRunRpc,
+} from "./shared/contracts";
 import { DEFAULT_SETTINGS, delegateSettings } from "./shared/settings";
 import { DelegateService } from "./server/service";
 
@@ -12,6 +21,9 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(listProfilesRpc, async ({ agentId, refreshProviders }, { paseo }) => service.profiles(paseo, agentId, refreshProviders));
   server.handle(listRunsRpc, async ({ agentId }, { paseo }) => ({ runs: await service.list(paseo, agentId) }));
+  server.handle(listQuickActionsRpc, async () => ({ quickActions: await service.quickActions() }));
+  server.handle(saveQuickActionRpc, async ({ name, config }) => ({ quickAction: await service.saveQuickAction(name, config) }));
+  server.handle(removeQuickActionRpc, async ({ id }) => ({ removed: await service.removeQuickAction(id) }));
   server.handle(getRunRpc, async ({ agentId, runId }, { paseo }) => ({ run: await service.details(paseo, agentId, runId) }));
   server.handle(startRunRpc, async (input, { paseo }) => service.start(paseo, input));
   server.handle(archiveRunRpc, async ({ agentId, runId }, { paseo }) => ({ archived: await service.archive(paseo, agentId, runId) }));

@@ -14,6 +14,7 @@ export function DelegateSettingsScreen({ theme, layout, syncAlias }: PluginSurfa
   const [timeout, setTimeoutValue] = useState(String(DEFAULT_SETTINGS.waitTimeoutMinutes));
   const [alias, setAlias] = useState("");
   const [keepHelperAvailable, setKeepHelperAvailable] = useState(false);
+  const [rememberFrequentCalls, setRememberFrequentCalls] = useState(true);
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
@@ -21,6 +22,7 @@ export function DelegateSettingsScreen({ theme, layout, syncAlias }: PluginSurfa
       setTimeoutValue(String(state.values.waitTimeoutMinutes));
       setAlias(state.values.commandAlias);
       setKeepHelperAvailable(state.values.keepHelperAvailableByDefault);
+      setRememberFrequentCalls(state.values.rememberFrequentCalls);
     }
   }, [state.status, state.status === "ready" ? state.revision : ""]);
 
@@ -44,6 +46,7 @@ export function DelegateSettingsScreen({ theme, layout, syncAlias }: PluginSurfa
       waitTimeoutMinutes: parsedTimeout,
       commandAlias: normalizedAlias,
       keepHelperAvailableByDefault: keepHelperAvailable,
+      rememberFrequentCalls,
     }, state.revision);
     if (saved) {
       syncAlias(normalizedAlias);
@@ -97,6 +100,9 @@ export function DelegateSettingsScreen({ theme, layout, syncAlias }: PluginSurfa
         </SettingsRow>
         <SettingsRow label={t("settingsText.keepHelperDefault")} hint={t("settingsText.keepHelperDefaultHint")}>
           <Switch value={keepHelperAvailable} onValueChange={setKeepHelperAvailable} />
+        </SettingsRow>
+        <SettingsRow label={t("settingsText.rememberFrequentCalls")} hint={t("settingsText.rememberFrequentCallsHint")}>
+          <Switch value={rememberFrequentCalls} onValueChange={setRememberFrequentCalls} />
         </SettingsRow>
       </SettingsSection>
       {notice ? <Text style={styles.hint}>{notice}</Text> : null}
