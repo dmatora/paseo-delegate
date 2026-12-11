@@ -1,7 +1,7 @@
-import type { PaseoApi } from "@getpaseo/client";
 import type { AgentTimelineItem } from "@getpaseo/protocol/agent-types";
 import type { ContextMode } from "../shared/contracts";
 import { hasEnoughContext, needsWholeTimeline } from "../shared/run";
+import type { PaseoApi } from "./paseo";
 
 const PAGE_SIZE = 200;
 const MAX_PAGES = 1_000;

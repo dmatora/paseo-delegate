@@ -1,7 +1,7 @@
-import type { PaseoApi } from "@getpaseo/client";
 import type { AgentProfile } from "@getpaseo/protocol/agent-profile";
 import type { ProfileChoice } from "../shared/contracts";
 import { modelsFromProviderEntries, resolveProfileChoices, type ProviderTarget } from "../shared/run";
+import type { PaseoApi } from "./paseo";
 
 export interface ProfileChoiceSet {
   choices: ProfileChoice[];

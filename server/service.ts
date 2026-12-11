@@ -1,4 +1,3 @@
-import type { PaseoAgentHandle, PaseoApi } from "@getpaseo/client";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +22,7 @@ import { DEFAULT_SETTINGS } from "../shared/settings";
 import { listAvailableChoices, resolveSelectedChoice } from "./profiles";
 import { QuickActionStore } from "./quick-action-store";
 import { RunStore } from "./store";
+import type { PaseoAgentHandle, PaseoApi } from "./paseo";
 
 export interface StartRunInput {
   agentId: string;
